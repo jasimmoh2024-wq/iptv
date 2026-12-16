@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAIF - انشاء اكواد</title>
+<style>
+body{margin:0;background:#0b0f14;color:#fff;font-family:sans-serif;padding:20px}
+.box{background:#111826;padding:20px;border-radius:15px;max-width:500px;margin:auto}
+input,select{width:100%;padding:13px;margin:8px 0;border-radius:10px;border:1px solid #333;background:#000;color:#fff;font-size:16px;box-sizing:border-box}
+button{width:100%;padding:14px;background:#2563eb;border:0;color:#fff;border-radius:10px;font-size:18px;margin-top:10px;cursor:pointer}
+button.green{background:#16a34a}
+.code{font-size:26px;font-weight:bold;color:#f5c518;text-align:center;margin:15px 0;letter-spacing:2px}
+.list{background:#000;padding:12px;border-radius:10px;margin-top:15px;font-size:14px;direction:ltr;text-align:left;max-height:300px;overflow:auto;white-space:pre-wrap}
+small{color:#aaa}
+</style>
+</head>
+<body>
+<div class="box">
+<h2 style="text-align:center">🔑 SAIF - انشاء كود تفعيل</h2>
+<p style="color:#aaa;text-align:center">هاي الصفحة الك انت بس، لا تنطيها لاحد</p>
+
+<label>GitHub Token - اول مرة بس</label>
+<input id="token" type="password" placeholder="ghp_xxxx">
+<small>تجيبه من GitHub > Settings > Developer settings > Personal access tokens > Generate > اختار repo</small>
+
+<label>اسم المستودع</label>
+<input id="repo" value="jasimmoh2024-wq/iptv">
+
+<label>مدة الكود</label>
+<select id="days">
+<option value="30">30 يوم - شهر</option>
+<option value="90">90 يوم - 3 اشهر</option>
+<option value="180">180 يوم - 6 اشهر</option>
+<option value="365" selected>365 يوم - سنة</option>
+</select>
+
+<label>اسم الزبون - اختياري</label>
+<input id="customer" placeholder="مثلا: علي - بغداد">
+
+<button class="green" onclick="createCode()">✨ انشاء كود جديد</button>
+
+<div id="result"></div>
+<button onclick="loadCodes()">🔄 عرض الاكواد الحالية</button>
+<div id="list" class="list">اضغط عرض الاكواد...</div>
+</div>
+
+<script>
+const FILE_PATH = "codes.json";
+function getToken(){ return document.getElementById('token').value.trim(); }
+function getRepo(){ return document.getElementById('repo').value.trim(); }
+function saveToken(){ localStorage.setItem('saif_github_token', getToken()); localStorage.setItem('saif_github_repo', getRepo()); }
+function makeCode(){
+  let chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let p="";
+  for(let i=0;i<4;i++) p+=chars[Math.floor(Math.random()*chars.length)];
+  let p2="";
+  for(let i=0;i<4;i++) p2+=chars[Math.floor(Math.random()*chars.length)];
+  return "SAIF-"+p+"-"+p2;
+}
+async function getFile(){
+  let [owner,repo]=getRepo().split('/');
+  let token=getToken();
+  let r=await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${FILE_PATH}`,{
+    headers:{Authorization:"Bearer "+token, Accept:"application/vnd.github+json"}
+  });
+  if(r.status===404) return {content:{}, sha:null};
+  let j=await r.json();
+  if(j.message) throw new Error(j.message);
+  let content=JSON.parse(atob(j.content.replace(/\n/g,'')));
+  return {content, sha:j.sha};
+}
+async function createCode(){
+  try{
+    saveToken();
+    if(!getToken()) return alert('اكتب التوكن اول مرة');
+    let days=parseInt(document.getElementById('days').value);
+    let customer=document.getElementById('customer').value.trim();
+    let code=makeCode();
+    document.getElementById('result').innerHTML="جاري انشاء الكود...";
+    let {content, sha}=await getFile();
+    content[code]=days;
+    // نحفظ اسم الزبون بملف ثاني اذا تريد، هسه نضيف ملاحظة بالكود نفسه
+    let [owner,repo]=getRepo().split('/');
+    let newContent=btoa(unescape(encodeURIComponent(JSON.stringify(content,null,2))));
+    let body={message:`Add code ${code} - ${customer} - ${days} days`, content:newContent};
+    if(sha) body.sha=sha;
+    let r=await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${FILE_PATH}`,{
+      method:"PUT",
+      headers:{Authorization:"Bearer "+token, Accept:"application/vnd.github+json","Content-Type":"application/json"},
+      body:JSON.stringify(body)
+    });
+    let j=await r.json();
+    if(!r.ok) throw new Error(j.message||"خطأ");
+    document.getElementById('result').innerHTML=`<div class="code">${code}</div><p style="text-align:center">تم الحفظ في GitHub ✅<br>المدة: ${days} يوم<br>الزبون: ${customer||"-"}<br><button onclick="copyCode('${code}')">📋 نسخ الكود</button></p>`;
+    loadCodes();
+  }catch(e){ document.getElementById('result').innerHTML="خطأ: "+e.message; }
+}
+function copyCode(c){ navigator.clipboard.writeText(c); alert('تم النسخ: '+c); }
+async function loadCodes(){
+  try{
+    saveToken();
+    let {content}=await getFile();
+    let txt="الاكواد الحالية:\n\n";
+    for(let k in content){ txt+=k+"  =  "+content[k]+" يوم\n"; }
+    if(Object.keys(content).length===0) txt="لا توجد اكواد";
+    document.getElementById('list').textContent=txt;
+  }catch(e){ document.getElementById('list').textContent="خطأ: "+e.message; }
+}
+window.onload=()=>{
+  let t=localStorage.getItem('saif_github_token'); if(t) document.getElementById('token').value=t;
+  let r=localStorage.getItem('saif_github_repo'); if(r) document.getElementById('repo').value=r;
+};
+</script>
+</body>
+</html>
